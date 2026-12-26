@@ -181,6 +181,13 @@ jobs:
             rm -f llvm.tar.xz
             LLVM_PREFIX="$(pwd)/llvm-prebuilt"
             LLD_PREFIX="$(pwd)/llvm-prebuilt"
+            # Expose llvm-* helpers (llvm-objcopy, llvm-as, llvm-dis, llvm-objdump, llvm-config, etc.) on PATH
+            # while keeping clang/clang++ OFF PATH so Xcode clang compiles XNU/macOS cleanly.
+            for tool in "$LLVM_PREFIX"/bin/llvm-*; do
+              [ -x "$tool" ] && ln -sf "$tool" "$BIN_DIR/$(basename "$tool")"
+            done
+            mkdir -p /usr/local/opt
+            ln -sfn "$LLVM_PREFIX" /usr/local/opt/llvm
 
             echo "Downloading official prebuilt ipsw v3.1.763 (macOS_x86_64)..."
             curl -fL --retry 3 -o ipsw.tar.gz "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_x86_64.tar.gz"
@@ -241,7 +248,7 @@ jobs:
           ok=1
           export PATH="$(pwd)/prebuilt-bin:$BISON_PREFIX/bin:$HOME/.cargo/bin:$PATH"
           for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
-                   mformat mcopy ipsw unifdef zstd glslangValidator; do
+                   mformat mcopy ipsw unifdef zstd glslangValidator llvm-objcopy; do
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
           for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
