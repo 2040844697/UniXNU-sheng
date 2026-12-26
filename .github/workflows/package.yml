@@ -167,17 +167,51 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
-          LLVM_PREFIX=$(brew --prefix llvm)
-          LLD_PREFIX=$(brew --prefix lld)
-          BISON_PREFIX=$(brew --prefix bison)
-          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
-          {
-            echo "$HOME/.cargo/bin"
-            echo "$BISON_PREFIX/bin"
-          } >> "$GITHUB_PATH"
           TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
           mkdir -p "$TOOLCHAIN_DIR"
+          if [ "$(uname -m)" = "x86_64" ]; then
+            # Homebrew dropped x86_64 macOS bottles in 2026; use official prebuilt LLVM/LLD, ipsw, and glslang
+            # plus preinstalled cmake/ninja/pkgconf/zstd/openssl@3/rustup, and brew only 4 tiny C tools.
+            BIN_DIR="$(pwd)/prebuilt-bin"
+            mkdir -p "$BIN_DIR"
+            echo "Downloading official prebuilt LLVM 19.1.7 (macOS-X64)..."
+            curl -fL --retry 3 -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz"
+            mkdir -p llvm-prebuilt
+            tar -xf llvm.tar.xz -C llvm-prebuilt --strip-components=1
+            rm -f llvm.tar.xz
+            LLVM_PREFIX="$(pwd)/llvm-prebuilt"
+            LLD_PREFIX="$(pwd)/llvm-prebuilt"
+
+            echo "Downloading official prebuilt ipsw v3.1.763 (macOS_x86_64)..."
+            curl -fL --retry 3 -o ipsw.tar.gz "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_x86_64.tar.gz"
+            tar -xzf ipsw.tar.gz -C "$BIN_DIR"
+            rm -f ipsw.tar.gz
+
+            echo "Downloading official prebuilt glslang 16.7.0 (macos-universal)..."
+            curl -fL --retry 3 -o glslang.tar.gz "https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-macos-universal-release.tar.gz"
+            mkdir -p glslang-prebuilt
+            tar -xzf glslang.tar.gz -C glslang-prebuilt
+            rm -f glslang.tar.gz
+            find glslang-prebuilt -maxdepth 3 -name 'glslang*' -type f -perm +111 -exec ln -sf {} "$BIN_DIR/" \;
+
+            brew install dtc mtools bison unifdef
+            BISON_PREFIX=$(brew --prefix bison)
+            {
+              echo "$BIN_DIR"
+              echo "$HOME/.cargo/bin"
+              echo "$BISON_PREFIX/bin"
+            } >> "$GITHUB_PATH"
+          else
+            brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
+            LLVM_PREFIX=$(brew --prefix llvm)
+            LLD_PREFIX=$(brew --prefix lld)
+            BISON_PREFIX=$(brew --prefix bison)
+            # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
+            {
+              echo "$HOME/.cargo/bin"
+              echo "$BISON_PREFIX/bin"
+            } >> "$GITHUB_PATH"
+          fi
           for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
             ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
           done
@@ -202,8 +236,9 @@ jobs:
 
           # Fail fast, naming the tool, before building.
           ok=1
+          export PATH="$(pwd)/prebuilt-bin:$BISON_PREFIX/bin:$HOME/.cargo/bin:$PATH"
           for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
-                   mformat mcopy ipsw unifdef zstd; do
+                   mformat mcopy ipsw unifdef zstd glslangValidator; do
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
           for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
