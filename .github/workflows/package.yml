@@ -276,6 +276,31 @@ jobs:
               raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
           PY
 
+      - name: pre-seed locked wpa_supplicant archive (w1.fi fallback mirrors)
+        run: |
+          DEST="device/drivers/Ath12kWifi/deps/wpa_supplicant-2.12.tar.gz"
+          EXPECTED="08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6"
+          mkdir -p "$(dirname "$DEST")"
+          if [ ! -f "$DEST" ]; then
+            for url in \
+              "https://sources.buildroot.net/wpa_supplicant/wpa_supplicant-2.12.tar.gz" \
+              "https://downloads.yoctoproject.org/mirror/sources/wpa_supplicant-2.12.tar.gz" \
+              "https://w1.fi/releases/wpa_supplicant-2.12.tar.gz"; do
+              echo "Trying $url ..."
+              if curl -fL --connect-timeout 15 --max-time 60 -o "${DEST}.part" "$url"; then
+                ACTUAL=$(shasum -a 256 "${DEST}.part" | awk '{print $1}')
+                if [ "$ACTUAL" = "$EXPECTED" ]; then
+                  mv "${DEST}.part" "$DEST"
+                  echo "Verified wpa_supplicant-2.12.tar.gz sha256=$ACTUAL"
+                  break
+                fi
+                echo "SHA-256 mismatch from $url: $ACTUAL"
+                rm -f "${DEST}.part"
+              fi
+            done
+          fi
+          [ -f "$DEST" ] || { echo "Failed to fetch verified wpa_supplicant-2.12.tar.gz" >&2; exit 1; }
+
       - name: package
         working-directory: device
         env:
