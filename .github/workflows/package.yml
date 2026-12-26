@@ -203,6 +203,17 @@ jobs:
               LLVM_PREFIX="$(pwd)/lld-prebuilt"
               LLD_PREFIX="$(pwd)/lld-prebuilt"
             fi
+            # Expose ld.lld / lld / lld-link on PATH for patch-xnu-entry-probe.py (without overriding /usr/bin/ld).
+            for ltool in ld.lld lld lld-link; do
+              [ -x "$LLD_PREFIX/bin/$ltool" ] && ln -sf "$LLD_PREFIX/bin/$ltool" "$BIN_DIR/$ltool"
+            done
+            # Fail-fast smoke test for patch-xnu-entry-probe.py (aarch64-none-elf -> ld.lld -> llvm-objcopy -O binary)
+            printf '.global _start\n_start:\n  ret\n' > /tmp/probe_test.S
+            clang --target=aarch64-none-elf -c /tmp/probe_test.S -o /tmp/probe_test.o
+            "$BIN_DIR/ld.lld" -Ttext=0x1000 -e _start /tmp/probe_test.o -o /tmp/probe_test.elf
+            "$BIN_DIR/llvm-objcopy" -O binary /tmp/probe_test.elf /tmp/probe_test.bin
+            rm -f /tmp/probe_test.S /tmp/probe_test.o /tmp/probe_test.elf /tmp/probe_test.bin
+            echo "Verified patch-xnu-entry-probe.py chain (clang + ld.lld + llvm-objcopy) OK"
 
             echo "Downloading official prebuilt ipsw v3.1.763 (macOS_x86_64)..."
             curl -fL --retry 3 -o ipsw.tar.gz "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_x86_64.tar.gz"
@@ -263,7 +274,7 @@ jobs:
           ok=1
           export PATH="$(pwd)/prebuilt-bin:$BISON_PREFIX/bin:$HOME/.cargo/bin:$PATH"
           for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
-                   mformat mcopy ipsw unifdef zstd glslangValidator llvm-objcopy; do
+                   mformat mcopy mmd ipsw unifdef zstd glslangValidator llvm-objcopy llvm-nm llvm-size llvm-readelf ld.lld; do
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
           for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
