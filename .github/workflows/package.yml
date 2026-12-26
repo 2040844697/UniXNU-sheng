@@ -192,7 +192,10 @@ jobs:
             mkdir -p glslang-prebuilt
             tar -xzf glslang.tar.gz -C glslang-prebuilt
             rm -f glslang.tar.gz
-            find glslang-prebuilt -maxdepth 3 -name 'glslang*' -type f -perm +111 -exec ln -sf {} "$BIN_DIR/" \;
+            GLSLANG_BIN=$(find "$(pwd)/glslang-prebuilt" -maxdepth 3 -name 'glslang' -type f | head -n 1)
+            [ -x "$GLSLANG_BIN" ] || { echo "glslang binary not found in tarball"; find "$(pwd)/glslang-prebuilt" -maxdepth 3; exit 1; }
+            ln -sf "$GLSLANG_BIN" "$BIN_DIR/glslang"
+            ln -sf "$GLSLANG_BIN" "$BIN_DIR/glslangValidator"
 
             brew install dtc mtools bison unifdef
             BISON_PREFIX=$(brew --prefix bison)
