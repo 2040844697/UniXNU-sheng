@@ -174,33 +174,35 @@ jobs:
             # plus preinstalled cmake/ninja/pkgconf/zstd/openssl@3/rustup, and brew only 4 tiny C tools.
             BIN_DIR="$(pwd)/prebuilt-bin"
             mkdir -p "$BIN_DIR"
-            # Use preinstalled Homebrew llvm@20 (20.1.8) which supports Mach-O --globalize-symbol in llvm-objcopy!
-            LLVM_PREFIX="$(brew --prefix llvm@20 2>/dev/null || echo /usr/local/opt/llvm@20)"
-            [ -x "$LLVM_PREFIX/bin/llvm-objcopy" ] || { echo "Preinstalled llvm@20 missing at $LLVM_PREFIX"; exit 1; }
-            echo "Using preinstalled LLVM 20 at $LLVM_PREFIX:"
-            "$LLVM_PREFIX/bin/llvm-objcopy" --version
-            # Check if lld-link is already in llvm@20; otherwise grab official prebuilt LLVM 19.1.7 solely for lld-link.
-            if [ -x "$LLVM_PREFIX/bin/lld-link" ]; then
-              LLD_PREFIX="$LLVM_PREFIX"
+            # 1) Preinstalled Homebrew llvm@20 (20.1.8) provides Mach-O --globalize-symbol in llvm-objcopy.
+            LLVM20_PREFIX="$(brew --prefix llvm@20 2>/dev/null || echo /usr/local/opt/llvm@20)"
+            [ -x "$LLVM20_PREFIX/bin/llvm-objcopy" ] || { echo "Preinstalled llvm@20 missing at $LLVM20_PREFIX"; exit 1; }
+            echo "Using preinstalled LLVM 20 at $LLVM20_PREFIX for Mach-O tools:"
+            "$LLVM20_PREFIX/bin/llvm-objcopy" --version
+            for tool in "$LLVM20_PREFIX"/bin/llvm-*; do
+              [ -x "$tool" ] && ln -sf "$tool" "$BIN_DIR/$(basename "$tool")"
+            done
+            mkdir -p /usr/local/opt
+            ln -sfn "$LLVM20_PREFIX" /usr/local/opt/llvm
+            # Fail-fast smoke test for Mach-O --globalize-symbol (required by ShengUfs)
+            echo 'static void __GLOBAL__sub_I_t(void) {}' | clang -arch arm64e -x c -c - -o /tmp/test_obj.o
+            "$LLVM20_PREFIX/bin/llvm-objcopy" --globalize-symbol=___GLOBAL__sub_I_t /tmp/test_obj.o /tmp/test_obj_out.o
+            rm -f /tmp/test_obj.o /tmp/test_obj_out.o
+            echo "Verified LLVM 20 llvm-objcopy Mach-O --globalize-symbol OK"
+
+            # 2) For EDK2 CLANGPDB (CLANG_BIN), clang and lld-link MUST have matching major versions!
+            if [ -x "$LLVM20_PREFIX/bin/lld-link" ]; then
+              LLVM_PREFIX="$LLVM20_PREFIX"
+              LLD_PREFIX="$LLVM20_PREFIX"
             else
-              echo "Fetching official prebuilt LLVM 19.1.7 (macOS-X64) for lld-link..."
+              echo "Fetching matched official LLVM+LLD 19.1.7 (macOS-X64) for EDK2 CLANG_BIN..."
               curl -fL --retry 3 -o llvm19.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz"
               mkdir -p lld-prebuilt
               tar -xf llvm19.tar.xz -C lld-prebuilt --strip-components=1
               rm -f llvm19.tar.xz
+              LLVM_PREFIX="$(pwd)/lld-prebuilt"
               LLD_PREFIX="$(pwd)/lld-prebuilt"
             fi
-            # Expose LLVM 20 llvm-* helpers on PATH while keeping clang/clang++ OFF PATH (Xcode clang stays default).
-            for tool in "$LLVM_PREFIX"/bin/llvm-*; do
-              [ -x "$tool" ] && ln -sf "$tool" "$BIN_DIR/$(basename "$tool")"
-            done
-            mkdir -p /usr/local/opt
-            ln -sfn "$LLVM_PREFIX" /usr/local/opt/llvm
-            # Fail-fast smoke test for Mach-O --globalize-symbol (required by ShengUfs)
-            echo 'static void __GLOBAL__sub_I_t(void) {}' | clang -arch arm64e -x c -c - -o /tmp/test_obj.o
-            "$LLVM_PREFIX/bin/llvm-objcopy" --globalize-symbol=___GLOBAL__sub_I_t /tmp/test_obj.o /tmp/test_obj_out.o
-            rm -f /tmp/test_obj.o /tmp/test_obj_out.o
-            echo "Verified LLVM 20 llvm-objcopy Mach-O --globalize-symbol OK"
 
             echo "Downloading official prebuilt ipsw v3.1.763 (macOS_x86_64)..."
             curl -fL --retry 3 -o ipsw.tar.gz "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_x86_64.tar.gz"
